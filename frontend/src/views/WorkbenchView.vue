@@ -28,6 +28,86 @@
       </span>
     </p>
 
+    <section v-if="isGeoModuleView" class="geo-panel" data-testid="geo-contract-panel">
+      <header class="geo-panel-head">
+        <h3>地质办理契约</h3>
+        <span class="geo-trial-state" data-testid="trial-state">
+          试行状态：{{ trial ? (trial.status === 'active' ? '试行中' : '已撤回') : '未开启' }}
+        </span>
+      </header>
+
+      <div v-if="isStratumView" class="geo-panel-actions">
+        <button class="btn" data-testid="preview-trial" type="button" @click="openPreview">
+          预览新版动作定义受理范围
+        </button>
+        <button
+          class="btn primary"
+          data-testid="start-trial"
+          type="button"
+          :disabled="trial?.status === 'active'"
+          @click="activateTrial"
+        >
+          开启试行
+        </button>
+        <button
+          class="btn"
+          data-testid="revoke-trial"
+          type="button"
+          :disabled="trial?.status !== 'active'"
+          @click="withdrawTrial"
+        >
+          撤回试行
+        </button>
+      </div>
+
+      <div v-if="preview" class="trial-preview" data-testid="trial-preview">
+        <h4>受理范围预览（只读，未改动任何记录）</h4>
+        <p class="preview-line">纳入试行的后续地层操作：</p>
+        <ul>
+          <li v-for="row in preview.included" :key="`in-${row.module}-${row.rowId}`" data-testid="preview-included">
+            {{ row.module }} 行号 {{ row.rowId }}（{{ row.bizNo }}，当前「{{ row.currentStatus }}」）：
+            地层确认 {{ row.v1Target }} → {{ row.v2Target }}
+          </li>
+        </ul>
+        <p class="preview-line">不纳入（同号 G5 也在此明确排除）：</p>
+        <ul>
+          <li v-for="row in preview.excluded" :key="`out-${row.module}-${row.rowId}`" data-testid="preview-excluded">
+            {{ row.module }} 行号 {{ row.rowId }}（{{ row.bizNo }}）：{{ row.reason }}
+          </li>
+        </ul>
+        <button class="btn ghost" data-testid="cancel-preview" type="button" @click="preview = null">
+          取消预览
+        </button>
+      </div>
+
+      <div class="receipt-list" data-testid="receipt-list">
+        <h4>办理回执（撤回试行后仍可追溯）</h4>
+        <p v-if="!receipts.length" class="preview-line">暂无回执，执行动作后在此留痕。</p>
+        <table v-else class="data-table">
+          <thead>
+            <tr>
+              <th>回执号</th><th>作用模块</th><th>行号</th><th>原编号</th><th>动作</th>
+              <th>版本</th><th>结果</th><th>状态变化</th><th>规则依据</th><th>时间</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="receipt in receipts" :key="receipt.receiptId" :data-testid="`receipt-${receipt.receiptId}`">
+              <td>{{ receipt.receiptId }}</td>
+              <td>{{ receipt.module }}</td>
+              <td>{{ receipt.rowId }}</td>
+              <td>{{ receipt.bizNo }}</td>
+              <td>{{ receipt.action }}</td>
+              <td>{{ receipt.version }}</td>
+              <td>{{ receipt.held ? '待补证' : receipt.ok ? '已办成' : '未生效' }}</td>
+              <td>{{ receipt.fromStatus }} → {{ receipt.targetStatus ?? '（未变化）' }}</td>
+              <td>{{ receipt.ruleBasis }}</td>
+              <td>{{ formatTime(receipt.timestamp) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <form class="filter-bar" @submit.prevent="reload">
       <label v-for="field in filterFields" :key="field" class="filter-item">
         <span>{{ field }}</span>
@@ -88,6 +168,11 @@
 
     <footer class="page-foot">
       <span>共 {{ total }} 条{{ meta.name }}记录</span>
+      <span v-if="lastResult?.receiptId" class="receipt-trace" data-testid="last-receipt">
+        最近回执 {{ lastResult.receiptId }}：模块 {{ lastResult.module }} / 行号 {{ lastResult.rowId }} /
+        动作 {{ lastResult.action }} / 版本 {{ lastResult.version }}
+        <template v-if="lastResult.held">（待补证，状态未变化）</template>
+      </span>
       <span v-if="errorMessage" class="error-text">{{ errorMessage }}</span>
     </footer>
   </section>
@@ -98,12 +183,18 @@ import { computed, onMounted, ref } from 'vue'
 
 import {
   createEntry,
+  currentGeoTrial,
   downloadEntries,
+  geoReceipts,
   listEntries,
   moduleMeta,
+  previewGeoTrial,
+  revokeGeoTrial,
   runAction as applyAction,
+  startGeoTrial,
 } from '@/api/local-service'
-import type { EntryRow } from '@/data/types'
+import { GEO_DESC_MODULE, STRATUM_MODULE } from '@/domain/geo-contract'
+import type { ActionReceipt, ActionResult, EntryRow, TrialPreview, TrialState } from '@/data/types'
 
 const props = defineProps<{ moduleKey: string }>()
 const meta = moduleMeta(props.moduleKey)
@@ -115,6 +206,14 @@ const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+
+// 地质办理契约：仅地层描述、地质素描两个模块页面启用。
+const isGeoModuleView = computed(() => props.moduleKey === STRATUM_MODULE || props.moduleKey === GEO_DESC_MODULE)
+const isStratumView = computed(() => props.moduleKey === STRATUM_MODULE)
+const trial = ref<TrialState | null>(null)
+const preview = ref<TrialPreview | null>(null)
+const receipts = ref<ActionReceipt[]>([])
+const lastResult = ref<ActionResult | null>(null)
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
   { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
@@ -129,6 +228,43 @@ const statusSummary = computed(() =>
     count: rows.value.filter((row) => String(row.status) === status).length,
   })),
 )
+
+function formatTime(value: number): string {
+  return new Date(value).toLocaleString()
+}
+
+function refreshGeoState() {
+  if (!isGeoModuleView.value) return
+  trial.value = currentGeoTrial()
+  receipts.value = geoReceipts()
+}
+
+function openPreview() {
+  errorMessage.value = ''
+  preview.value = previewGeoTrial()
+}
+
+async function activateTrial() {
+  errorMessage.value = ''
+  const result = startGeoTrial()
+  if (!result.ok) {
+    errorMessage.value = result.message
+    return
+  }
+  refreshGeoState()
+  await reload()
+}
+
+async function withdrawTrial() {
+  errorMessage.value = ''
+  const result = revokeGeoTrial()
+  if (!result.ok) {
+    errorMessage.value = result.message
+    return
+  }
+  refreshGeoState()
+  await reload()
+}
 
 function resetFilters() {
   filters.value = {}
@@ -169,9 +305,13 @@ async function runAction(action: string, row: EntryRow) {
   errorMessage.value = ''
   try {
     const result = await applyAction(meta.key, Number(row.id), action)
+    lastResult.value = result
     if (!result.ok) throw new Error(result.message)
     await reload()
+    refreshGeoState()
   } catch (error) {
+    // 待补证等被挡动作同样有回执，刷新后仍可在回执区追溯。
+    refreshGeoState()
     errorMessage.value = error instanceof Error ? error.message : '操作失败'
   }
 }
@@ -185,6 +325,7 @@ async function reload() {
     if (current !== requestNumber) return
     rows.value = payload.items
     total.value = payload.total
+    refreshGeoState()
   } catch (error) {
     if (current === requestNumber) errorMessage.value = error instanceof Error ? error.message : '业务列表读取失败'
   }

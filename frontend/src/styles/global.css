@@ -253,3 +253,16 @@ h2 {
 }
 .status-legend { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 10px; font-size: 12px; color: var(--muted); }
 .legend-item { background: #eef2f7; border-radius: 999px; padding: 2px 10px; }
+/* 地质办理契约：试行面板与办理回执 */
+.geo-panel { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin: 0 0 16px; }
+.geo-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.geo-panel-head h3 { margin: 0; font-size: 16px; }
+.geo-trial-state { font-size: 12px; color: var(--muted); }
+.geo-panel-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+.trial-preview { border: 1px dashed #9eafa4; border-radius: 8px; padding: 10px 12px; margin: 10px 0; }
+.trial-preview h4, .receipt-list h4 { margin: 0 0 8px; font-size: 14px; }
+.preview-line { font-size: 12px; color: var(--muted); margin: 6px 0 4px; }
+.trial-preview ul { margin: 0 0 8px; padding-left: 18px; font-size: 13px; }
+.receipt-list { margin-top: 12px; }
+.receipt-list .data-table { font-size: 12px; }
+.receipt-trace { font-size: 12px; color: var(--brand); }

@@ -1,4 +1,5 @@
 import type { ModuleMeta } from './types'
+import { GEO_ACTION_TARGETS_V1, SKETCH_HOLD_RULE } from '@/domain/geo-contract'
 
 // 工作台从此处读取各模块的字段、状态和可执行操作。
 export const MODULES: ModuleMeta[] = [
@@ -83,7 +84,8 @@ export const MODULES: ModuleMeta[] = [
     statuses: ["草稿", "待确认", "已确认", "已撤回"],
     actions: ["地层确认", "提交确认", "撤回记录"],
     hold: null,
-    actionTargets: {"地层确认": "已确认", "提交确认": "待确认", "撤回记录": "已撤回"},
+    // 动作定义收拢到地质办理契约，工作台与领域共用同一份 v1 定义。
+    actionTargets: { ...GEO_ACTION_TARGETS_V1 },
     metrics: ["地层总数", "待确认地层", "已确认地层"],
   },
   {
@@ -238,8 +240,10 @@ export const MODULES: ModuleMeta[] = [
     fields: ["素描编号", "素描对象", "岩石类型", "构造特征", "负责人", "附注"],
     statuses: ["草稿", "待确认", "已确认", "已撤回"],
     actions: ["素描确认", "提交确认", "撤回记录"],
-    hold: null,
-    actionTargets: {"素描确认": "已确认", "提交确认": "待确认", "撤回记录": "已撤回"},
+    // 素描确认只能采用「已确认」的原地层；地层待确认/待复查时停在待补证（规则见 geo-contract）。
+    hold: { ...SKETCH_HOLD_RULE },
+    // 动作定义收拢到地质办理契约，工作台与领域共用同一份 v1 定义。
+    actionTargets: { ...GEO_ACTION_TARGETS_V1 },
     metrics: ["素描总数", "待确认素描", "已确认素描"],
   },
 ]
